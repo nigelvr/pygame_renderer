@@ -148,27 +148,14 @@ class Renderer:
 
 camera = Camera(focal_length, center)
 renderer = Renderer(camera)
-vec3_vertices = [
-    (200, 100, 1),
-    (500, 150, 1),
-    (600, 400, 1),
-    (350, 500, 1),
-    (150, 300, 1)
-]
-vec3_vertices = object_coords_to_world_coords(vec3_vertices)
-face = Face(vec3_vertices)
-
-
-pivot = np.mean(vec3_vertices, axis=0)
-angle = 0.0
-clock = pygame.time.Clock()
 
 if len(sys.argv) > 1:
     cube = Obj.from_file(sys.argv[1])
     cube.v = (cube.v - np.mean(cube.v, axis=0)) @ rot_x(0.35).T * 150 + [0, 0, 600]
     renderer.draw_faces(cube.get_faces(), edge_thickness=4)
 else:
-    renderer.draw_face(face, edge_thickness=4)
+    print("use an obj file as an argument")
+    pygame.quit()
 
 pygame.image.save(renderer.screen, "screenshot.png")
 
