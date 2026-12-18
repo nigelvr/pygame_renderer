@@ -1,6 +1,7 @@
 import sys
 import time
 import numpy as np
+import cv2
 import pygame
 from pprint import pprint
 
@@ -72,15 +73,17 @@ class Camera:
         return (pt[0]/pt[2], pt[1]/pt[2])
 
 class Obj:
-    def __init__(self, v, n, t, f, name=None):
+    def __init__(self, v, n, t, f, name=None, texture_path=None):
         self.v = np.asarray(v, dtype=float)
         self.n = np.asarray(n, dtype=float)
         self.t = np.asarray(t, dtype=float)
         self.f = f
         self.name = name
+        self.texture = pygame.image.load(texture_path) if texture_path else None
+        # import pdb; pdb.set_trace()
 
     @staticmethod
-    def from_file(filename, name=None):
+    def from_file(filename, name=None, texture_path=None):
         v = []
         n = []
         t = []
@@ -95,7 +98,7 @@ class Obj:
                     t.append(list(map(float, line.strip().split()[1:])))
                 elif line.startswith('f '):
                     f.append([int(vert.split('/')[0]) for vert in line.strip().split()[1:]])
-        return Obj(v, n, t, f, name=name)
+        return Obj(v, n, t, f, name=name, texture_path=texture_path)
 
     def to_string(self):
         lines = []
@@ -130,29 +133,51 @@ class Renderer:
         pygame.display.set_caption("Polygon Drawing")
         self.camera = camera
 
+    def draw_2d_points_tex(self, obj, vec2_vertices, edge_thickness=2):
+        w, h = obj.texture.get_size()
+        src = np.float32([(0, h - 1), (w - 1, h - 1),
+                        (w - 1, 0), (0, 0)])
+        dst = np.float32(vec2_vertices)
+
+        texture = pygame.surfarray.array3d(obj.texture).swapaxes(0, 1)
+        matrix = cv2.getPerspectiveTransform(src, dst)
+        warped = cv2.warpPerspective(texture, matrix, (WIDTH, HEIGHT))
+
+        mask = np.zeros((HEIGHT, WIDTH), dtype=np.uint8)
+        cv2.fillPoly(mask, [np.rint(dst).astype(np.int32)], 255)
+
+        screen_pixels = pygame.surfarray.array3d(self.screen)
+        screen_pixels[mask.T != 0] = warped.swapaxes(0, 1)[mask.T != 0]
+        pygame.surfarray.blit_array(self.screen, screen_pixels)
+        pygame.draw.polygon(self.screen, (0, 0, 0), vec2_vertices, width=edge_thickness)
+
     def draw_2d_points(self, vec2_vertices, edge_thickness=2, color=(255, 0, 0)):
         pygame.draw.polygon(self.screen, color, vec2_vertices)
         pygame.draw.polygon(self.screen, (0, 0, 0), vec2_vertices, width=edge_thickness)
 
-    def draw_face(self, face, edge_thickness=2):
-        self.draw_faces([face], edge_thickness)
-
-    def draw_faces(self, faces, edge_thickness=2):
+    def draw_object(self, obj, edge_thickness=2):
+        faces = obj.get_faces()
         self.screen.fill((240, 240, 240))
         for face in sorted(faces, key=lambda face: np.mean([v[2] for v in face.vertices]), reverse=True):
             vec2_vertices = [self.camera.project(v) for v in face.vertices]
-            normal = face.normal()
-            color = tuple(int(c) for c in np.rint(np.clip((normal + 1) * 127.5, 0, 255)))
-            self.draw_2d_points(vec2_vertices, edge_thickness, color=color)
+            if obj.texture is None: # draw with colors
+                normal = face.normal()
+                color = tuple(int(c) for c in np.rint(np.clip((normal + 1) * 127.5, 0, 255)))
+                self.draw_2d_points(vec2_vertices, edge_thickness, color=color)
+            else: # draw with texture
+                self.draw_2d_points_tex(obj, vec2_vertices, edge_thickness)
         pygame.display.flip()
 
 camera = Camera(focal_length, center)
 renderer = Renderer(camera)
 
 if len(sys.argv) > 1:
-    cube = Obj.from_file(sys.argv[1])
+    if len(sys.argv) == 2:
+        cube = Obj.from_file(sys.argv[1])
+    else:
+        cube = Obj.from_file(sys.argv[1], texture_path=sys.argv[2])
     cube.v = (cube.v - np.mean(cube.v, axis=0)) @ rot_x(0.35).T * 150 + [0, 0, 600]
-    renderer.draw_faces(cube.get_faces(), edge_thickness=4)
+    renderer.draw_object(cube, edge_thickness=4)
 else:
     print("use an obj file as an argument")
     pygame.quit()
