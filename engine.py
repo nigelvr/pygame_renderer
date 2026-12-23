@@ -3,6 +3,7 @@ from collections import namedtuple
 from pathlib import Path
 import numpy as np
 from PIL import Image
+import argparse
 import pygame
 
 def rot_x(angle):
@@ -47,8 +48,8 @@ class Face:
     pass
 
 class ObjectLoader:
-    def __init__(self, path):
-        self.path = path
+    def __init__(self, base_path, obj_filename):
+        self.path = Path(base_path) / obj_filename
         self.vertices = np.empty((0, 3), dtype=float)
         self.uvs = []
         self.normals = []
@@ -279,15 +280,28 @@ def draw_object_no_texture(screen, mesh, camera):
         vec2_vertices = [camera.project(mesh.vertices[idx]) for idx in face.vertices]
         blit_face(screen, vec2_vertices)
 
+def draw_object(screen, mesh, camera, depth_buffer):
+    for F in mesh.faces:
+        blit_face_texture(screen, F, mesh, camera, depth_buffer)
+
+# cli args
+parser = argparse.ArgumentParser()
+parser.add_argument('--base_path', type=str, default='./data/cube')
+parser.add_argument('--obj_filename', type=str, default='cube.obj')
+args = parser.parse_args()
+
 # Setup screen and camera
 WIDTH, HEIGHT = 800, 600
 focal_length = 600
 center = (WIDTH/2,HEIGHT/2)
 camera = Camera(focal_length, center)
-mesh = ObjectLoader('./data/cube/cube.obj').load().to_mesh()
+mesh = ObjectLoader(args.base_path, args.obj_filename).load().to_mesh()
 
 # scale/transform it
-mesh = mesh.translate(-np.mean(mesh.vertices, axis=0)).rot_x(0.35).scale(150).translate([0, 0, 600])
+print(np.mean(mesh.vertices, axis=0))
+mesh = mesh.translate(-np.mean(mesh.vertices, axis=0)).scale(150) # center and scale the mesh
+dist_vect = np.array([0, 0, 600], dtype=float)
+mesh = mesh.translate(dist_vect) # move the mesh away from the camera along the z-axis
 # triangulate it
 mesh = mesh.triangulate()
 
@@ -297,12 +311,12 @@ screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("pygame renderer")
 
 # draw the object
-# draw_object_no_texture(screen, mesh, camera)
-# blit_face_texture(screen, mesh.faces[0], mesh, camera)
+mesh = mesh.translate(-dist_vect).rot_x(np.pi/6).translate(dist_vect)
 depth_buffer = np.zeros((HEIGHT, WIDTH), dtype=float)
-for F in mesh.faces:
-    blit_face_texture(screen, F, mesh, camera, depth_buffer)
+screen.fill((0, 0, 0))
+draw_object(screen, mesh, camera, depth_buffer)
 pygame.display.flip()
+pygame.image.save(screen, "screenshot.png")
 
 # main loop
 running = True
@@ -310,5 +324,12 @@ while running:
     for event in pygame.event.get():
         if event.type == pygame.QUIT or (event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE):
             running = False
+
+        # optionally draw here
+        #mesh = mesh.translate(-dist_vect).rot_x(np.pi/6).translate(dist_vect)
+        #depth_buffer = np.zeros((HEIGHT, WIDTH), dtype=float)
+        #screen.fill((0, 0, 0))
+        #draw_object(screen, mesh, camera, depth_buffer)
+        #pygame.display.flip()
     time.sleep(0.2)
 pygame.quit()
